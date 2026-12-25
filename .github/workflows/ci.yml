@@ -1,0 +1,38 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  reproduce:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        python: ["3.10", "3.13"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "${{ matrix.python }}"}
+      - name: Build, replay, train, forecast, backtest and test
+        run: bash run.sh
+      - name: The published model, metrics and backtest come out byte for byte
+        run: |
+          cmp out/model-v1.json example/model-v1.json
+          cmp out/metrics.json example/metrics.json
+          cmp out/backtest.json example/backtest.json
+      - name: Build the service image and ask it for a forecast
+        if: matrix.python == '3.13'
+        run: |
+          docker build -t eventline-forecast .
+          docker run -d --name service -p 127.0.0.1:8080:8080 -v "$PWD/out:/data:ro" eventline-forecast --clock 1739750400
+          curl -fsS --retry 10 --retry-delay 1 --retry-all-errors http://127.0.0.1:8080/readyz
+          curl -fsS 'http://127.0.0.1:8080/forecast?at=1739750400'
+          docker stop service
+          test "$(docker inspect -f '{{.State.ExitCode}}' service)" = 0

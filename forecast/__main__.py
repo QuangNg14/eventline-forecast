@@ -1,4 +1,4 @@
-"""Train, evaluate and serve a local one-hour demand forecast."""
+"""Train, backtest and serve a local one-hour demand forecast."""
 
 import argparse
 import json
@@ -6,8 +6,10 @@ import sys
 from math import fsum
 from pathlib import Path
 
-from .history import History
+from .backtest import backtest, table
+from .history import HOUR, History
 from .model import Model, write_json
+from .serve import Service, serve
 
 
 def train(events: Path, cutoff: int, output: Path) -> dict:
@@ -44,8 +46,36 @@ def main() -> None:
     predict.add_argument("events", type=Path)
     predict.add_argument("model", type=Path)
     predict.add_argument("origin", type=int, help="whole-hour UTC Unix seconds")
+    intervals = argparse.ArgumentParser(add_help=False)
+    intervals.add_argument("--calibration-hours", type=int, default=168,
+                           help="hours after the training cutoff used only to size intervals (default: %(default)s)")
+    intervals.add_argument("--coverage", type=int, default=90, help="nominal percent (default: %(default)s)")
+    rolling = commands.add_parser("backtest", parents=[intervals], help="refit and score on consecutive blocks")
+    rolling.add_argument("events", type=Path)
+    rolling.add_argument("output", type=Path)
+    rolling.add_argument("--first", type=int, help="start of the first scored block, whole-hour UTC Unix seconds "
+                                                   "(default: the blocks end where coverage ends)")
+    rolling.add_argument("--folds", type=int, default=4, help="number of blocks (default: %(default)s)")
+    rolling.add_argument("--step-hours", type=int, default=168, help="block length (default: %(default)s)")
+    http = commands.add_parser("serve", parents=[intervals], help="answer forecasts over HTTP")
+    http.add_argument("events", type=Path)
+    http.add_argument("model", type=Path)
+    http.add_argument("--host", default="127.0.0.1", help="default: %(default)s")
+    http.add_argument("--port", type=int, default=8080, help="default: %(default)s; 0 picks a free port")
+    http.add_argument("--max-staleness-s", type=int, default=HOUR,
+                      help="not ready once the snapshot is older than this (default: %(default)s)")
+    http.add_argument("--clock", type=int, help="readiness clock, UTC Unix seconds (default: the wall clock)")
+    http.add_argument("--timeout-s", type=float, default=5, help="limit for receiving a request (default: %(default)s)")
     args = parser.parse_args()
     try:
+        if args.command == "backtest":
+            sys.stdout.write(table(backtest(args.events, args.output, args.first, args.folds, args.step_hours,
+                                            args.calibration_hours, args.coverage)))
+            return
+        if args.command == "serve":
+            serve(Service.load(args.events, args.model, args.calibration_hours, args.coverage, args.clock,
+                               args.max_staleness_s), args.host, args.port, args.timeout_s)
+            return
         if args.command == "train":
             result = train(args.events, args.cutoff, args.output)
         else:

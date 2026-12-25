@@ -68,13 +68,16 @@ class Model:
                                    [history.label(t, cutoff) for t in origins])
         return cls(origins[0], cutoff, origins[-1], len(origins), history.lateness, intercept, weights)
 
+    def predict(self, x: tuple[float, ...]) -> float:
+        return max(0.0, self.intercept + dot(self.weights, x))
+
     def forecast(self, history: History, origin: int) -> dict:
         if origin < self.training_cutoff or self.max_lateness_s != history.lateness:
             raise ValueError("forecast predates model cutoff or snapshot lateness does not match")
         x = history.features(origin)
         return {
             "origin": origin, "target_end": origin + HOUR,
-            "prediction": max(0.0, self.intercept + dot(self.weights, x)),
+            "prediction": self.predict(x),
             "seasonal": x[FEATURES.index("lag_24h")],
         }
 

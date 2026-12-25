@@ -22,4 +22,5 @@ fi
 .work/build/ingest replay out/deliveries.csv out/events.csv
 python3 -m forecast train out/events.csv 1738713600 out
 python3 -m forecast predict out/events.csv out/model-v1.json 1739750400
+python3 -m forecast backtest out/events.csv out
 python3 -m unittest discover -s tests -v
