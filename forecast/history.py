@@ -56,6 +56,11 @@ class History:
         return (lags[0], sum(lags[:6]) / 6, sum(lags) / 24, lags[23],
                 hour, max(0, hour - 12), int(weekday >= 5))
 
+    def lagged(self, origin: int, seconds: int) -> int | None:
+        """Units in one earlier hour, as known at `origin`; None before coverage starts, never a false zero."""
+        hour = origin - seconds
+        return self._known_units(hour, origin) if hour >= self.start else None
+
     def label(self, origin: int, as_of: int) -> int:
         end = origin + HOUR
         if (origin % HOUR or origin < self.start or end > self.end
